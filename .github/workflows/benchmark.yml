@@ -13,7 +13,9 @@ env:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    if: ${{ github.event.workflow_run.conclusion == 'success' }}
+    # Only main pushes: a fork PR from a branch named "main" also matches the
+    # branches filter, and its head_sha must not run with secrets.
+    if: ${{ github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' }}
 
     steps:
       - uses: actions/checkout@v7
@@ -35,6 +37,7 @@ jobs:
 
       - name: Run Benchmarks
         run: |
+          set -o pipefail
           go test -bench=. -benchmem -count=3 ./h/ | tee benchmark_output.txt
 
       - name: Generate Benchmark Summary
