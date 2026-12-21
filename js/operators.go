@@ -1,7 +1,5 @@
 package js
 
-import "strings"
-
 // Binary operators
 
 type binaryOp struct {
@@ -10,7 +8,7 @@ type binaryOp struct {
 	right Expr
 }
 
-func (b binaryOp) js(sb *strings.Builder) {
+func (b binaryOp) js(sb *jsBuf) {
 	sb.WriteString("(")
 	b.left.js(sb)
 	sb.WriteString(" ")
@@ -103,7 +101,7 @@ type unaryOp struct {
 	expr Expr
 }
 
-func (u unaryOp) js(sb *strings.Builder) {
+func (u unaryOp) js(sb *jsBuf) {
 	sb.WriteString(u.op)
 	u.expr.js(sb)
 }
@@ -141,7 +139,7 @@ type ternaryOp struct {
 	ifFalse Expr
 }
 
-func (t ternaryOp) js(sb *strings.Builder) {
+func (t ternaryOp) js(sb *jsBuf) {
 	sb.WriteString("(")
 	t.cond.js(sb)
 	sb.WriteString(" ? ")
@@ -162,7 +160,7 @@ type groupExpr struct {
 	expr Expr
 }
 
-func (g groupExpr) js(sb *strings.Builder) {
+func (g groupExpr) js(sb *jsBuf) {
 	sb.WriteString("(")
 	g.expr.js(sb)
 	sb.WriteString(")")
@@ -177,7 +175,7 @@ type commaExpr struct {
 	exprs []Expr
 }
 
-func (c commaExpr) js(sb *strings.Builder) {
+func (c commaExpr) js(sb *jsBuf) {
 	sb.WriteString("(")
 	for i, e := range c.exprs {
 		if i > 0 {
@@ -200,7 +198,7 @@ type spreadExpr struct {
 	expr Expr
 }
 
-func (s spreadExpr) js(sb *strings.Builder) {
+func (s spreadExpr) js(sb *jsBuf) {
 	sb.WriteString("...")
 	s.expr.js(sb)
 }

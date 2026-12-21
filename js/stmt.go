@@ -1,7 +1,5 @@
 package js
 
-import "strings"
-
 // Assignment statements
 
 type assignStmt struct {
@@ -9,7 +7,7 @@ type assignStmt struct {
 	value  Expr
 }
 
-func (a assignStmt) stmt(sb *strings.Builder) {
+func (a assignStmt) stmt(sb *jsBuf) {
 	a.target.js(sb)
 	sb.WriteString(" = ")
 	a.value.js(sb)
@@ -28,7 +26,7 @@ type compoundAssign struct {
 	value  Expr
 }
 
-func (c compoundAssign) stmt(sb *strings.Builder) {
+func (c compoundAssign) stmt(sb *jsBuf) {
 	c.target.js(sb)
 	sb.WriteString(" ")
 	sb.WriteString(c.op)
@@ -73,7 +71,7 @@ type varDecl struct {
 	init  bool
 }
 
-func (v varDecl) stmt(sb *strings.Builder) {
+func (v varDecl) stmt(sb *jsBuf) {
 	sb.WriteString(v.kind)
 	sb.WriteString(" ")
 	sb.WriteString(v.name)
@@ -116,7 +114,7 @@ type incrDecr struct {
 	pre    bool
 }
 
-func (i incrDecr) write(sb *strings.Builder) {
+func (i incrDecr) write(sb *jsBuf) {
 	if i.pre {
 		sb.WriteString(i.op)
 		i.target.js(sb)
@@ -126,8 +124,8 @@ func (i incrDecr) write(sb *strings.Builder) {
 	}
 }
 
-func (i incrDecr) js(sb *strings.Builder)   { i.write(sb) }
-func (i incrDecr) stmt(sb *strings.Builder) { i.write(sb) }
+func (i incrDecr) js(sb *jsBuf)   { i.write(sb) }
+func (i incrDecr) stmt(sb *jsBuf) { i.write(sb) }
 
 // Incr creates a post-increment statement: e++.
 func (e Expr) Incr() Stmt { return Stmt{node: incrDecr{target: e, op: "++"}} }
@@ -154,7 +152,7 @@ type returnStmt struct {
 	hasVal bool
 }
 
-func (r returnStmt) stmt(sb *strings.Builder) {
+func (r returnStmt) stmt(sb *jsBuf) {
 	sb.WriteString("return")
 	if r.hasVal {
 		sb.WriteString(" ")
@@ -176,7 +174,7 @@ func ReturnVoid() Stmt {
 
 type throwStmt struct{ value Expr }
 
-func (t throwStmt) stmt(sb *strings.Builder) {
+func (t throwStmt) stmt(sb *jsBuf) {
 	sb.WriteString("throw ")
 	t.value.js(sb)
 }
@@ -190,7 +188,7 @@ func Throw(value Expr) Stmt {
 
 type breakStmt struct{ label string }
 
-func (b breakStmt) stmt(sb *strings.Builder) {
+func (b breakStmt) stmt(sb *jsBuf) {
 	sb.WriteString("break")
 	if b.label != "" {
 		sb.WriteString(" ")
@@ -206,7 +204,7 @@ func BreakLabel(label string) Stmt { return Stmt{node: breakStmt{label}} }
 
 type continueStmt struct{ label string }
 
-func (c continueStmt) stmt(sb *strings.Builder) {
+func (c continueStmt) stmt(sb *jsBuf) {
 	sb.WriteString("continue")
 	if c.label != "" {
 		sb.WriteString(" ")
@@ -228,7 +226,7 @@ type ifStmt struct {
 	elseBody []Stmt
 }
 
-func (i ifStmt) stmt(sb *strings.Builder) {
+func (i ifStmt) stmt(sb *jsBuf) {
 	sb.WriteString("if (")
 	i.cond.js(sb)
 	sb.WriteString(") { ")
@@ -271,7 +269,7 @@ type tryStmt struct {
 
 // writeStmtBlock writes body as a braced block. An empty body writes "{}" so
 // that generated handlers stay compact.
-func writeStmtBlock(sb *strings.Builder, body []Stmt) {
+func writeStmtBlock(sb *jsBuf, body []Stmt) {
 	if len(body) == 0 {
 		sb.WriteString("{}")
 		return
@@ -281,7 +279,7 @@ func writeStmtBlock(sb *strings.Builder, body []Stmt) {
 	sb.WriteString(" }")
 }
 
-func (t tryStmt) stmt(sb *strings.Builder) {
+func (t tryStmt) stmt(sb *jsBuf) {
 	sb.WriteString("try ")
 	writeStmtBlock(sb, t.body)
 	sb.WriteString(" catch ")
@@ -319,7 +317,7 @@ func Try(body ...Stmt) Stmt {
 
 type stmtList []Stmt
 
-func (s stmtList) stmt(sb *strings.Builder) {
+func (s stmtList) stmt(sb *jsBuf) {
 	for i, st := range s {
 		if i > 0 {
 			sb.WriteString("; ")
@@ -337,7 +335,7 @@ func Stmts(stmts ...Stmt) Stmt {
 
 type blockStmt struct{ body []Stmt }
 
-func (b blockStmt) stmt(sb *strings.Builder) {
+func (b blockStmt) stmt(sb *jsBuf) {
 	sb.WriteString("{ ")
 	for i, s := range b.body {
 		if i > 0 {
@@ -357,7 +355,7 @@ func Block(body ...Stmt) Stmt {
 
 type debuggerStmt struct{}
 
-func (d debuggerStmt) stmt(sb *strings.Builder) { sb.WriteString("debugger") }
+func (d debuggerStmt) stmt(sb *jsBuf) { sb.WriteString("debugger") }
 
 // Debugger creates a debugger statement.
 func Debugger() Stmt { return Stmt{node: debuggerStmt{}} }

@@ -585,3 +585,230 @@ func TestAttributeConstructors(t *testing.T) {
 		})
 	}
 }
+
+func TestAppendEscapedAllBytesAndPositions(t *testing.T) {
+	// Verify every single byte 0..255 at every offset 0..15 matches the
+	// canonical replacement table with no false positives or false negatives.
+	wantFor := func(c byte) string {
+		switch c {
+		case 0x00:
+			return "\uFFFD"
+		case '"':
+			return "&#34;"
+		case '\'':
+			return "&#39;"
+		case '&':
+			return "&amp;"
+		case '<':
+			return "&lt;"
+		case '>':
+			return "&gt;"
+		default:
+			return string(c)
+		}
+	}
+
+	for b := 0; b < 256; b++ {
+		c := byte(b)
+		for pos := 0; pos < 16; pos++ {
+			raw := strings.Repeat("a", pos) + string(c) + strings.Repeat("z", 15-pos)
+			want := strings.Repeat("a", pos) + wantFor(c) + strings.Repeat("z", 15-pos)
+			if got := string(appendEscaped(nil, raw)); got != want {
+				t.Fatalf("appendEscaped byte 0x%02x at pos %d = %q, want %q", c, pos, got, want)
+			}
+			if got := string(appendEscapedBytes(nil, []byte(raw))); got != want {
+				t.Fatalf("appendEscapedBytes byte 0x%02x at pos %d = %q, want %q", c, pos, got, want)
+			}
+		}
+	}
+}
+
+func TestRenderStringAndBytesLargeOverflow(t *testing.T) {
+	large := strings.Repeat("hello & <world> ", 600) // > flushThreshold
+	want := "<div>" + strings.Repeat("hello &amp; &lt;world&gt; ", 600) + "</div>"
+
+	gotStr := RenderString(func(b *B) {
+		b.Div(nil, func(b *B) {
+			b.Text(large[:len(large)/2])
+			b.Flush()
+			b.Text(large[len(large)/2:])
+		})
+	})
+	if gotStr != want {
+		t.Fatalf("RenderString large len = %d, want %d", len(gotStr), len(want))
+	}
+
+	gotBytes := RenderBytes(func(b *B) {
+		b.Div(nil, func(b *B) {
+			b.Text(large[:len(large)/2])
+			b.Flush()
+			b.Text(large[len(large)/2:])
+		})
+	})
+	if string(gotBytes) != want {
+		t.Fatalf("RenderBytes large len = %d, want %d", len(gotBytes), len(want))
+	}
+}
+
+func TestAttrsManyAndNoSpareCapacityAliasing(t *testing.T) {
+	// Test both <= 4 (stack buffer) and > 4 (heap allocation) attribute counts.
+	for _, pairs := range []int{1, 2, 3, 4, 5, 6} {
+		kv := make([]string, 0, pairs*2)
+		for i := 0; i < pairs; i++ {
+			kv = append(kv, "a"+string(rune('a'+i)), "v")
+		}
+		attrs := Attrs(kv...)
+		if len(attrs) != pairs {
+			t.Fatalf("Attrs(%d pairs) len = %d, want %d", pairs, len(attrs), pairs)
+		}
+		if cap(attrs) != len(attrs) {
+			t.Fatalf("Attrs(%d pairs) cap = %d, want %d", pairs, cap(attrs), len(attrs))
+		}
+	}
+
+	many := AttrsOf(
+		Attr("a", "1"), Attr("b", "2"), Attr("c", "3"),
+		Attr("d", "4"), Attr("e", "5"), Attr("f", "6"),
+	)
+	if len(many) != 6 || cap(many) != 6 {
+		t.Fatalf("AttrsOf(6) len=%d cap=%d", len(many), cap(many))
+	}
+}
+
+func TestRenderIndentVariousUnitsAndDeepNesting(t *testing.T) {
+	for _, unit := range []string{"  ", "    ", " ", "\t", "> "} {
+		var out strings.Builder
+		const depth = 40
+		var nest func(*B, int)
+		nest = func(b *B, d int) {
+			if d == 0 {
+				b.Text("leaf")
+				b.VoidEl("custom-br", Attrs("id", "x"))
+				b.El("custom-el", Attrs("data-a", "1"), func(b *B) {
+					b.Textf("n=%d", 7)
+					b.Rawf("<!-- %s -->\n", "ok")
+				})
+				return
+			}
+			b.Div(nil, func(b *B) { nest(b, d-1) })
+		}
+		if err := RenderIndent(&out, unit, func(b *B) { nest(b, depth) }); err != nil {
+			t.Fatalf("RenderIndent(%q): %v", unit, err)
+		}
+		wantLeaf := strings.Repeat(unit, depth) + "leaf\n"
+		if !strings.Contains(out.String(), wantLeaf) {
+			t.Fatalf("RenderIndent(%q) missing expected deep leaf indent", unit)
+		}
+	}
+}
+
+type maxChunkWriter struct {
+	limit int
+	buf   bytes.Buffer
+}
+
+func (w *maxChunkWriter) Write(p []byte) (int, error) {
+	if len(p) > w.limit {
+		return 0, errors.New("write exceeded chunk limit")
+	}
+	return w.buf.Write(p)
+}
+
+type reentrantStringer struct {
+	b *B
+}
+
+func (r reentrantStringer) String() string {
+	r.b.Text("inner")
+	return "outer"
+}
+
+func TestRawfLargeBoundedWrites(t *testing.T) {
+	w := &maxChunkWriter{limit: flushThreshold}
+	payload := strings.Repeat("x", flushThreshold*2)
+	err := Render(w, func(b *B) {
+		b.Raw("prefix")
+		b.Rawf("%s", payload)
+	})
+	if err != nil {
+		t.Fatalf("Render failed: %v", err)
+	}
+	if got := w.buf.String(); got != "prefix"+payload {
+		t.Fatalf("got len %d, want %d", len(got), len("prefix")+len(payload))
+	}
+}
+
+func TestRawfAndTextfReentrantStringer(t *testing.T) {
+	gotRaw := RenderString(func(b *B) {
+		b.Rawf("%s", reentrantStringer{b: b})
+	})
+	if gotRaw != "innerouter" {
+		t.Fatalf("Rawf reentrant = %q, want %q", gotRaw, "innerouter")
+	}
+
+	gotText := RenderString(func(b *B) {
+		b.Textf("%s", reentrantStringer{b: b})
+	})
+	if gotText != "innerouter" {
+		t.Fatalf("Textf reentrant = %q, want %q", gotText, "innerouter")
+	}
+}
+
+func TestRecoveredPanicClosesOpenElements(t *testing.T) {
+	got := RenderString(func(b *B) {
+		defer func() { _ = recover() }()
+		b.Div(nil, func(b *B) {
+			b.El("custom-box", nil, func(b *B) {
+				panic("boom")
+			})
+		})
+	})
+	if want := "<div><custom-box></custom-box></div>"; got != want {
+		t.Fatalf("recovered compact = %q, want %q", got, want)
+	}
+
+	var indented strings.Builder
+	if err := RenderIndent(&indented, "  ", func(b *B) {
+		defer func() { _ = recover() }()
+		b.Div(nil, func(b *B) {
+			b.El("custom-box", nil, func(b *B) {
+				panic("boom")
+			})
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	wantIndented := "<div>\n  <custom-box>\n  </custom-box>\n</div>\n"
+	if indented.String() != wantIndented {
+		t.Fatalf("recovered indent =\n%q\nwant =\n%q", indented.String(), wantIndented)
+	}
+
+	mixed := RenderString(func(b *B) {
+		b.Div(nil, func(b *B) {
+			b.openTag("<i", "</i>", nil)
+		})
+	})
+	if want := "<div><i></i></div>"; mixed != want {
+		t.Fatalf("mixed openTag = %q, want %q", mixed, want)
+	}
+}
+
+func TestFlushBoundaryAt4KiB(t *testing.T) {
+	w := &maxChunkWriter{limit: flushThreshold}
+	err := Render(w, func(b *B) {
+		b.Raw(strings.Repeat("a", flushThreshold-16))
+		b.Html(nil, nil)
+	})
+	if err != nil {
+		t.Fatalf("compact Html at 4KiB boundary failed: %v", err)
+	}
+
+	w2 := &maxChunkWriter{limit: flushThreshold}
+	err = RenderIndent(w2, "  ", func(b *B) {
+		b.Raw(strings.Repeat("a", flushThreshold-5))
+		b.Div(nil, nil)
+	})
+	if err != nil {
+		t.Fatalf("indented Div at 4KiB boundary failed: %v", err)
+	}
+}

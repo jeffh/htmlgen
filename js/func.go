@@ -1,14 +1,11 @@
 package js
 
-import (
-	"fmt"
-	"strings"
-)
+import "fmt"
 
 // writeArrowParams writes arrow function parameters in the format:
 //   - Single param: x
 //   - Zero or multiple params: (a, b)
-func writeArrowParams(sb *strings.Builder, params []string) {
+func writeArrowParams(sb *jsBuf, params []string) {
 	if len(params) == 1 {
 		sb.WriteString(params[0])
 	} else {
@@ -24,7 +21,7 @@ func writeArrowParams(sb *strings.Builder, params []string) {
 }
 
 // writeParenParams writes parenthesized parameters: (a, b).
-func writeParenParams(sb *strings.Builder, params []string) {
+func writeParenParams(sb *jsBuf, params []string) {
 	sb.WriteString("(")
 	for i, p := range params {
 		if i > 0 {
@@ -36,7 +33,7 @@ func writeParenParams(sb *strings.Builder, params []string) {
 }
 
 // writeStmtList writes statements separated by "; ".
-func writeStmtList(sb *strings.Builder, stmts []Stmt) {
+func writeStmtList(sb *jsBuf, stmts []Stmt) {
 	for i, s := range stmts {
 		if i > 0 {
 			sb.WriteString("; ")
@@ -51,7 +48,7 @@ type arrowFuncExpr struct {
 	body   Expr
 }
 
-func (a arrowFuncExpr) js(sb *strings.Builder) {
+func (a arrowFuncExpr) js(sb *jsBuf) {
 	writeArrowParams(sb, a.params)
 	sb.WriteString(" => ")
 	a.body.js(sb)
@@ -71,7 +68,7 @@ type arrowFuncStmtsExpr struct {
 	body   []Stmt
 }
 
-func (a arrowFuncStmtsExpr) js(sb *strings.Builder) {
+func (a arrowFuncStmtsExpr) js(sb *jsBuf) {
 	writeArrowParams(sb, a.params)
 	sb.WriteString(" => { ")
 	writeStmtList(sb, a.body)
@@ -92,7 +89,7 @@ type funcExpr struct {
 	body   []Stmt
 }
 
-func (f funcExpr) js(sb *strings.Builder) {
+func (f funcExpr) js(sb *jsBuf) {
 	sb.WriteString("function")
 	writeParenParams(sb, f.params)
 	sb.WriteString(" { ")
@@ -113,7 +110,7 @@ type iifeExpr struct {
 	body []Stmt
 }
 
-func (i iifeExpr) js(sb *strings.Builder) {
+func (i iifeExpr) js(sb *jsBuf) {
 	sb.WriteString("(function() { ")
 	writeStmtList(sb, i.body)
 	sb.WriteString(" })()")
@@ -132,7 +129,7 @@ type templateLiteral struct {
 	parts []any // alternating strings and Expr
 }
 
-func (t templateLiteral) js(sb *strings.Builder) {
+func (t templateLiteral) js(sb *jsBuf) {
 	sb.WriteString("`")
 	for _, part := range t.parts {
 		switch v := part.(type) {
@@ -172,7 +169,7 @@ func Template(parts ...any) Expr {
 // awaitExpr represents an await expression.
 type awaitExpr struct{ expr Expr }
 
-func (a awaitExpr) js(sb *strings.Builder) {
+func (a awaitExpr) js(sb *jsBuf) {
 	sb.WriteString("await ")
 	a.expr.js(sb)
 }
@@ -187,7 +184,7 @@ type asyncArrowFuncExpr struct {
 	body   Expr
 }
 
-func (a asyncArrowFuncExpr) js(sb *strings.Builder) {
+func (a asyncArrowFuncExpr) js(sb *jsBuf) {
 	sb.WriteString("async ")
 	writeArrowParams(sb, a.params)
 	sb.WriteString(" => ")
@@ -208,7 +205,7 @@ type asyncArrowFuncStmtsExpr struct {
 	body   []Stmt
 }
 
-func (a asyncArrowFuncStmtsExpr) js(sb *strings.Builder) {
+func (a asyncArrowFuncStmtsExpr) js(sb *jsBuf) {
 	sb.WriteString("async ")
 	writeArrowParams(sb, a.params)
 	sb.WriteString(" => { ")

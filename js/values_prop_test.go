@@ -2,7 +2,6 @@ package js
 
 import (
 	"encoding/json"
-	"strings"
 	"testing"
 
 	"github.com/jeffh/gocheck/check"
@@ -14,7 +13,7 @@ func TestWriteJSONString_MatchesJSONMarshal(t *testing.T) {
 	str := gen.OneOf(gen.StringASCII, gen.StringPrintable, gen.StringAny)
 
 	check.Spec(t, cfg, gen.ForAll(str, func(s string) check.B {
-		var sb strings.Builder
+		var sb jsBuf
 		writeJSONString(&sb, s)
 		got := sb.String()
 

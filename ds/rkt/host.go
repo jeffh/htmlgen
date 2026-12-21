@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"maps"
 	"math"
-	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -32,9 +31,26 @@ const AliasedBundleURL = "https://cdn.jsdelivr.net/gh/starfederation/datastar@v"
 // millisecond precision and a "Z" zone.
 const dateLayout = "2006-01-02T15:04:05.000Z07:00"
 
-// customElementRe matches a custom element tag name: lowercase, starting with
-// a letter and containing at least one hyphen.
-var customElementRe = regexp.MustCompile(`^[a-z][a-z0-9._-]*-[a-z0-9._-]*$`)
+// validCustomElement reports whether tag is a valid custom element tag name:
+// lowercase ASCII, starting with a letter, containing only [a-z0-9._-], and
+// containing at least one hyphen.
+func validCustomElement(tag string) bool {
+	if len(tag) < 2 || tag[0] < 'a' || tag[0] > 'z' {
+		return false
+	}
+	hasHyphen := false
+	for i := 1; i < len(tag); i++ {
+		c := tag[i]
+		switch {
+		case c >= 'a' && c <= 'z', c >= '0' && c <= '9', c == '.', c == '_':
+		case c == '-':
+			hasHyphen = true
+		default:
+			return false
+		}
+	}
+	return hasHyphen
+}
 
 // ScriptAttrs returns the attributes of the Rocket bundle script tag:
 // type="module" src=BundleURL.
@@ -62,18 +78,27 @@ func AliasedScript(b *h.B) {
 //	kebab("MaxItems")  =>  "max-items"
 //	kebab("max-items") =>  "max-items"
 func kebab(name string) string {
+	hasUpper := false
+	for i := 0; i < len(name); i++ {
+		if name[i] >= 'A' && name[i] <= 'Z' {
+			hasUpper = true
+			break
+		}
+	}
+	if !hasUpper {
+		return name
+	}
 	var sb strings.Builder
 	sb.Grow(len(name) + 4)
-	bs := []byte(name)
-	for i := 0; i < len(bs); i++ {
-		c := bs[i]
+	for i := 0; i < len(name); i++ {
+		c := name[i]
 		if c < 'A' || c > 'Z' {
 			sb.WriteByte(c)
 			continue
 		}
-		if i > 0 && bs[i-1] != '-' {
-			prevLower := bs[i-1] >= 'a' && bs[i-1] <= 'z' || bs[i-1] >= '0' && bs[i-1] <= '9'
-			nextLower := i+1 < len(bs) && bs[i+1] >= 'a' && bs[i+1] <= 'z'
+		if i > 0 && name[i-1] != '-' {
+			prevLower := name[i-1] >= 'a' && name[i-1] <= 'z' || name[i-1] >= '0' && name[i-1] <= '9'
+			nextLower := i+1 < len(name) && name[i+1] >= 'a' && name[i+1] <= 'z'
 			if prevLower || nextLower {
 				sb.WriteByte('-')
 			}
@@ -245,7 +270,7 @@ func Props(props map[string]any) h.Attributes {
 //	rkt.Component(b, "counter-widget", h.AttrsOf(rkt.Prop("step", 2)), nil)
 //	=>  <counter-widget step="2"></counter-widget>
 func Component(b *h.B, tag string, attrs h.Attributes, body h.Body) {
-	if !customElementRe.MatchString(tag) {
+	if !validCustomElement(tag) {
 		panic("rkt: invalid custom element name " + strconv.Quote(tag) + "; must be lowercase and contain a hyphen")
 	}
 	b.El(tag, attrs, body)

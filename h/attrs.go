@@ -17,36 +17,59 @@ type Attribute struct {
 	Value string
 }
 
+// nameCharTable classifies each byte for validName:
+//
+//	0 = invalid
+//	1 = valid continuation byte ([0-9_.:-])
+//	2 = valid start or continuation byte ([A-Za-z])
+var nameCharTable = func() (table [256]uint8) {
+	for c := 'a'; c <= 'z'; c++ {
+		table[c] = 2
+	}
+	for c := 'A'; c <= 'Z'; c++ {
+		table[c] = 2
+	}
+	for c := '0'; c <= '9'; c++ {
+		table[c] = 1
+	}
+	table['_'] = 1
+	table['.'] = 1
+	table[':'] = 1
+	table['-'] = 1
+	return
+}()
+
 // validName reports whether name is a valid attribute or element name:
 // an ASCII letter followed by ASCII letters, digits, '_', '.', ':', or '-'.
 func validName(name string) bool {
-	if name == "" {
-		return false
-	}
-	c := name[0]
-	if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z') {
+	if len(name) == 0 || nameCharTable[name[0]] < 2 {
 		return false
 	}
 	for i := 1; i < len(name); i++ {
-		switch c := name[i]; {
-		case 'a' <= c && c <= 'z', 'A' <= c && c <= 'Z', '0' <= c && c <= '9',
-			c == '_', c == '.', c == ':', c == '-':
-		default:
+		if nameCharTable[name[i]] == 0 {
 			return false
 		}
 	}
 	return true
 }
 
+func panicInvalidAttrName(name string) {
+	panic("htmlgen: invalid attribute name " + strconv.Quote(name))
+}
+
+func panicInvalidTagName(name string) {
+	panic("htmlgen: invalid element name " + strconv.Quote(name))
+}
+
 func validateAttrName(name string) {
 	if !validName(name) {
-		panic("htmlgen: invalid attribute name " + strconv.Quote(name))
+		panicInvalidAttrName(name)
 	}
 }
 
 func validateTagName(name string) {
 	if !validName(name) {
-		panic("htmlgen: invalid element name " + strconv.Quote(name))
+		panicInvalidTagName(name)
 	}
 }
 
@@ -101,18 +124,42 @@ type Attributes []Attribute
 //
 // Example: Attrs("href", "/home", "class", "nav-link")
 func Attrs(kv ...string) Attributes {
-	if len(kv)%2 != 0 {
+	var buf [4]Attribute
+	return fillAttrs(buf[:], kv)
+}
+
+func fillAttrs(buf Attributes, kv []string) Attributes {
+	n := len(kv)
+	if n == 2 && len(buf) >= 1 {
+		name := kv[0]
+		if !validName(name) {
+			panicInvalidAttrName(name)
+		}
+		buf[0] = Attribute{Name: name, Value: kv[1]}
+		return buf[:1:1]
+	}
+	if n&1 != 0 {
 		panic("Attrs(...) expects an even number of arguments")
 	}
-	if len(kv) == 0 {
+	if n == 0 {
 		return nil
 	}
-	results := make(Attributes, 0, len(kv)/2)
-	for i := 0; i < len(kv); i += 2 {
-		validateAttrName(kv[i])
-		results = append(results, Attribute{Name: kv[i], Value: kv[i+1]})
+	half := n >> 1
+	var dst Attributes
+	if half <= len(buf) {
+		dst = buf[:half:half]
+	} else {
+		dst = make(Attributes, half)
 	}
-	return results
+	_ = kv[n-1]
+	for j := range dst {
+		name := kv[j<<1]
+		if !validName(name) {
+			panicInvalidAttrName(name)
+		}
+		dst[j] = Attribute{Name: name, Value: kv[j<<1+1]}
+	}
+	return dst
 }
 
 // AttrsMap creates an Attributes slice from a map of key-value pairs.
@@ -135,7 +182,8 @@ func AttrsMap(m map[string]string) Attributes {
 // It is shorthand for calling With on an empty Attributes; see With for the
 // merge and validation rules.
 func AttrsOf(items ...AttrBuilder) Attributes {
-	return Attributes(nil).With(items...)
+	var buf [4]Attribute
+	return collectAttrBuilders(buf[:], nil, items)
 }
 
 // With returns a copy of a with items merged in. Nil builders and zero
@@ -148,8 +196,22 @@ func AttrsOf(items ...AttrBuilder) Attributes {
 // Names are not re-validated; items carry already-constructed Attribute
 // values, which are trusted (see Attribute).
 func (a Attributes) With(items ...AttrBuilder) Attributes {
-	result := make(Attributes, len(a), len(a)+len(items))
-	copy(result, a)
+	var buf [4]Attribute
+	return collectAttrBuilders(buf[:], a, items)
+}
+
+func collectAttrBuilders(buf, base Attributes, items []AttrBuilder) Attributes {
+	need := len(base) + len(items)
+	if need == 0 {
+		return nil
+	}
+	var dst Attributes
+	if need <= len(buf) {
+		dst = buf[:len(base)]
+	} else {
+		dst = make(Attributes, len(base), need)
+	}
+	copy(dst, base)
 	for _, item := range items {
 		if item == nil {
 			continue
@@ -158,12 +220,12 @@ func (a Attributes) With(items ...AttrBuilder) Attributes {
 		if attr.Name == "" {
 			continue
 		}
-		result.set(attr.Name, attr.Value)
+		dst.set(attr.Name, attr.Value)
 	}
-	if len(result) == 0 {
+	if len(dst) == 0 {
 		return nil
 	}
-	return result
+	return dst[:len(dst):len(dst)]
 }
 
 // Get returns the value for the given attribute name and true if found,

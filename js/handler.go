@@ -1,14 +1,36 @@
 package js
 
 import (
-	"strings"
 	"sync"
 
 	"github.com/jeffh/htmlgen/h"
 )
 
+const (
+	initialJSBufCap   = 128
+	maxPooledJSBufCap = 16 << 10
+)
+
 var builderPool = sync.Pool{
-	New: func() any { return new(strings.Builder) },
+	New: func() any {
+		b := make(jsBuf, 0, initialJSBufCap)
+		return &b
+	},
+}
+
+func getBuf() *jsBuf {
+	b := builderPool.Get().(*jsBuf)
+	*b = (*b)[:0]
+	return b
+}
+
+func putBuf(b *jsBuf) {
+	if cap(*b) > maxPooledJSBufCap {
+		*b = make(jsBuf, 0, initialJSBufCap)
+	} else {
+		*b = (*b)[:0]
+	}
+	builderPool.Put(b)
 }
 
 // Handler builds an inline JavaScript handler string from statements.
@@ -17,9 +39,7 @@ func Handler(stmts ...Stmt) string {
 	if len(stmts) == 0 {
 		return ""
 	}
-	sb := builderPool.Get().(*strings.Builder)
-	sb.Reset()
-	sb.Grow(64)
+	sb := getBuf()
 	for i, stmt := range stmts {
 		if i > 0 {
 			sb.WriteString("; ")
@@ -27,38 +47,34 @@ func Handler(stmts ...Stmt) string {
 		stmt.stmt(sb)
 	}
 	result := sb.String()
-	builderPool.Put(sb)
+	putBuf(sb)
 	return result
 }
 
 // ExprHandler builds an inline JavaScript handler from a single expression.
 func ExprHandler(expr Expr) string {
-	sb := builderPool.Get().(*strings.Builder)
-	sb.Reset()
-	sb.Grow(64)
+	sb := getBuf()
 	expr.js(sb)
 	result := sb.String()
-	builderPool.Put(sb)
+	putBuf(sb)
 	return result
 }
 
 // ToJS converts an expression to its JavaScript string representation.
 func ToJS(expr Expr) string {
-	sb := builderPool.Get().(*strings.Builder)
-	sb.Reset()
+	sb := getBuf()
 	expr.js(sb)
 	result := sb.String()
-	builderPool.Put(sb)
+	putBuf(sb)
 	return result
 }
 
 // ToJSStmt converts a statement to its JavaScript string representation.
 func ToJSStmt(stmt Stmt) string {
-	sb := builderPool.Get().(*strings.Builder)
-	sb.Reset()
+	sb := getBuf()
 	stmt.stmt(sb)
 	result := sb.String()
-	builderPool.Put(sb)
+	putBuf(sb)
 	return result
 }
 
