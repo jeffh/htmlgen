@@ -10,13 +10,13 @@ import (
 )
 
 func exprString(e Expr) string {
-	var sb strings.Builder
+	var sb jsBuf
 	e.js(&sb)
 	return sb.String()
 }
 
 func stmtString(s Stmt) string {
-	var sb strings.Builder
+	var sb jsBuf
 	s.stmt(&sb)
 	return sb.String()
 }
@@ -123,6 +123,30 @@ func TestFloatNonFinite(t *testing.T) {
 	nan := exprString(Float(math.NaN()))
 	if want := strconv.FormatFloat(math.NaN(), 'f', -1, 64); nan != want {
 		t.Errorf("Float(NaN) = %q, want FormatFloat bytes %q", nan, want)
+	}
+}
+
+func TestFloatMapKeyEquality(t *testing.T) {
+	posZero := Float(0)
+	negZero := Float(math.Copysign(0, -1))
+	if posZero == negZero {
+		t.Fatal("Float(+0) should not equal Float(-0)")
+	}
+	m := map[Expr]string{
+		posZero: exprString(posZero),
+		negZero: exprString(negZero),
+	}
+	if m[posZero] != "0" || m[negZero] != "-0" {
+		t.Fatalf("map entries = (%q, %q), want (\"0\", \"-0\")", m[posZero], m[negZero])
+	}
+	nan1 := Float(math.NaN())
+	nan2 := Float(math.NaN())
+	if nan1 != nan2 {
+		t.Fatal("Float(NaN) should equal itself")
+	}
+	m[nan1] = exprString(nan1)
+	if m[nan2] != "NaN" {
+		t.Fatalf("map[NaN] = %q, want %q", m[nan2], "NaN")
 	}
 }
 

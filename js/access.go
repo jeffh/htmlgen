@@ -1,7 +1,5 @@
 package js
 
-import "strings"
-
 // isValidIdentifier reports whether name is a valid JavaScript identifier
 // suitable for dot-notation property access. Empty strings and names
 // containing characters outside [A-Za-z0-9_$] (or starting with a digit)
@@ -10,17 +8,9 @@ func isValidIdentifier(name string) bool {
 	if name == "" {
 		return false
 	}
-	for i, r := range name {
-		switch {
-		case r >= 'a' && r <= 'z',
-			r >= 'A' && r <= 'Z',
-			r == '_', r == '$':
-			// always allowed
-		case r >= '0' && r <= '9':
-			if i == 0 {
-				return false
-			}
-		default:
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if !('a' <= c && c <= 'z' || 'A' <= c && c <= 'Z' || c == '_' || c == '$' || (i > 0 && '0' <= c && c <= '9')) {
 			return false
 		}
 	}
@@ -33,7 +23,7 @@ type propAccess struct {
 	prop string
 }
 
-func (p propAccess) js(sb *strings.Builder) {
+func (p propAccess) js(sb *jsBuf) {
 	p.obj.js(sb)
 	if isValidIdentifier(p.prop) {
 		sb.WriteString(".")
@@ -60,7 +50,7 @@ type indexAccess struct {
 	index Expr
 }
 
-func (i indexAccess) js(sb *strings.Builder) {
+func (i indexAccess) js(sb *jsBuf) {
 	i.obj.js(sb)
 	sb.WriteString("[")
 	i.index.js(sb)
@@ -78,7 +68,7 @@ type funcCall struct {
 	args []Expr
 }
 
-func (f funcCall) js(sb *strings.Builder) {
+func (f funcCall) js(sb *jsBuf) {
 	f.fn.js(sb)
 	sb.WriteString("(")
 	for i, arg := range f.args {
@@ -115,7 +105,7 @@ type newExpr struct {
 	args        []Expr
 }
 
-func (n newExpr) js(sb *strings.Builder) {
+func (n newExpr) js(sb *jsBuf) {
 	sb.WriteString("new ")
 	n.constructor.js(sb)
 	sb.WriteString("(")
@@ -141,7 +131,7 @@ type optionalChain struct {
 	prop string
 }
 
-func (o optionalChain) js(sb *strings.Builder) {
+func (o optionalChain) js(sb *jsBuf) {
 	o.obj.js(sb)
 	if isValidIdentifier(o.prop) {
 		sb.WriteString("?.")
@@ -167,7 +157,7 @@ type optionalMethodCall struct {
 	args   []Expr
 }
 
-func (o optionalMethodCall) js(sb *strings.Builder) {
+func (o optionalMethodCall) js(sb *jsBuf) {
 	o.obj.js(sb)
 	if isValidIdentifier(o.method) {
 		sb.WriteString("?.")

@@ -3,7 +3,6 @@ package h
 import (
 	"bytes"
 	"io"
-	"strings"
 	"sync"
 )
 
@@ -19,15 +18,9 @@ const (
 var builderPool = sync.Pool{
 	New: func() any {
 		return &B{
-			openTags: make([]string, 0, 32),
 			buf:      make([]byte, 0, startingBuffer),
+			openTags: make([]string, 0, 32),
 		}
-	},
-}
-
-var bufferPool = sync.Pool{
-	New: func() any {
-		return new(bytes.Buffer)
 	},
 }
 
@@ -46,13 +39,31 @@ func putBuilder(b *B) {
 	} else {
 		b.buf = b.buf[:0]
 	}
-	b.scratch = b.scratch[:0]
-	b.openTags = b.openTags[:0]
+	if cap(b.scratch) > maxPooledBuffer {
+		b.scratch = nil
+	} else {
+		b.scratch = b.scratch[:0]
+	}
+	if len(b.openTags) > 0 {
+		clear(b.openTags)
+		b.openTags = b.openTags[:0]
+	}
 	b.indent = ""
-	b.indentCache = b.indentCache[:0]
+	if cap(b.indentBuf) > maxPooledBuffer {
+		b.indentBuf = nil
+		b.indentCacheUnit = ""
+	}
 	b.atLineStart = false
 	b.maxLineLen = 0
 	b.err = nil
+	if b.strBuf.Len() > 0 {
+		b.strBuf.Reset()
+	}
+	if b.byteBuf.Cap() > maxPooledBuffer {
+		b.byteBuf = bytes.Buffer{}
+	} else if b.byteBuf.Len() > 0 {
+		b.byteBuf.Reset()
+	}
 	builderPool.Put(b)
 }
 
@@ -60,42 +71,71 @@ func putBuilder(b *B) {
 // error. Output is buffered and flushed to w before Render returns. Any tags
 // left open by fn are closed defensively.
 func Render(w io.Writer, fn func(*B)) error {
-	b := getBuilder(w, "")
-	defer putBuilder(b)
-	if fn != nil {
-		fn(b)
+	if fn == nil {
+		return nil
 	}
-	b.closeAll()
-	return b.Flush()
+	return render(w, "", fn)
 }
 
 // RenderIndent runs fn with pretty-printing using indent for each nesting level.
 func RenderIndent(w io.Writer, indent string, fn func(*B)) error {
+	if fn == nil {
+		return nil
+	}
+	return render(w, indent, fn)
+}
+
+func render(w io.Writer, indent string, fn func(*B)) error {
 	b := getBuilder(w, indent)
 	defer putBuilder(b)
-	if fn != nil {
-		fn(b)
+	fn(b)
+	if len(b.openTags) > 0 {
+		b.closeAll()
 	}
-	b.closeAll()
 	return b.Flush()
 }
 
 // RenderString renders fn to a string and panics if rendering fails.
 func RenderString(fn func(*B)) string {
-	var result strings.Builder
-	if err := Render(&result, fn); err != nil {
+	if fn == nil {
+		return ""
+	}
+	b := getBuilder(nil, "")
+	b.w = &b.strBuf
+	defer putBuilder(b)
+	fn(b)
+	if len(b.openTags) > 0 {
+		b.closeAll()
+	}
+	if b.strBuf.Len() == 0 {
+		return string(b.buf)
+	}
+	if err := b.Flush(); err != nil {
 		panic(err)
 	}
-	return result.String()
+	return b.strBuf.String()
 }
 
 // RenderBytes renders fn to a byte slice and panics if rendering fails.
 func RenderBytes(fn func(*B)) []byte {
-	buffer := bufferPool.Get().(*bytes.Buffer)
-	buffer.Reset()
-	defer bufferPool.Put(buffer)
-	if err := Render(buffer, fn); err != nil {
+	if fn == nil {
+		return nil
+	}
+	b := getBuilder(nil, "")
+	b.w = &b.byteBuf
+	defer putBuilder(b)
+	fn(b)
+	if len(b.openTags) > 0 {
+		b.closeAll()
+	}
+	if b.byteBuf.Len() == 0 {
+		if len(b.buf) == 0 {
+			return nil
+		}
+		return append([]byte(nil), b.buf...)
+	}
+	if err := b.Flush(); err != nil {
 		panic(err)
 	}
-	return append([]byte(nil), buffer.Bytes()...)
+	return append([]byte(nil), b.byteBuf.Bytes()...)
 }
