@@ -3,6 +3,7 @@ name: Benchmarks
 on:
   workflow_run:
     workflows: [Tests]
+    branches: [main]
     types:
       - completed
 
@@ -16,12 +17,13 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Configure git for private modules
         env:
-          USER: ${{ secrets.GH_USER }}
           TOKEN: ${{ secrets.GH_PAT }}
-        run: git config --global url."https://${USER}:${TOKEN}@github.com".insteadOf "https://github.com"
+        run: git config --global url."https://$TOKEN@github.com".insteadOf "https://github.com"
 
       - name: Set up Go
         uses: actions/setup-go@v7
