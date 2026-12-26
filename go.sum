@@ -2,3 +2,5 @@ github.com/jeffh/gocheck v0.4.2-pre h1:bXwBzak/U/G4rfWrgoiqKyasvVqHatBFP5cxP4xKT
 github.com/jeffh/gocheck v0.4.2-pre/go.mod h1:0rQlabQtfIJluR0znmrnnytCVC8hzZtZY+aKfSFvZn4=
 golang.org/x/exp v0.0.0-20261218190411-d2ce13eaf1d9 h1:M7FThQeYrYFhL8HklGRRHAxamyWjSOKidYFmgLNOEWw=
 golang.org/x/exp v0.0.0-20261218190411-d2ce13eaf1d9/go.mod h1:yQNWZSf4gBbOR5JnOhNe004XISHw2NlzKE9YD4krasM=
+golang.org/x/exp v0.0.0-20261221221335-b60be12c2001 h1:3lIWPYDjtq0tNi9p9znXm2uQA+O8wCwfsFJo1YX3iuo=
+golang.org/x/exp v0.0.0-20261221221335-b60be12c2001/go.mod h1:yQNWZSf4gBbOR5JnOhNe004XISHw2NlzKE9YD4krasM=
